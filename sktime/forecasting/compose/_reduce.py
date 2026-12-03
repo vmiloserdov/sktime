@@ -346,6 +346,11 @@ class _Reducer(_BaseWindowForecaster):
 
         params = [{"estimator": est, "window_length": 3}]
 
+        if cls.__name__ == "RecursiveTabularRegressionForecaster":
+            params.append(
+                {"estimator": est, "window_length": 3, "input_type": "pandas"}
+            )
+
         PROBA_IMPLEMENTED = ["DirectTabularRegressionForecaster"]
         self_supports_proba = cls.__name__ in PROBA_IMPLEMENTED
 
@@ -1331,6 +1336,10 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
     pooling: str {"local", "global"}, optional
         Specifies whether separate models will be fit at the level of each instance
         (local) of if you wish to fit a single model to all instances ("global").
+    input_type : str, {"numpy", "pandas"}, default="numpy"
+        Input format passed to the estimator for local pooling. If "pandas", lagged
+        features are passed as a DataFrame with named columns; if "numpy", they are
+        passed as a NumPy array. Global pooling already uses a DataFrame.
     """
 
     _tags = {
@@ -1607,6 +1616,13 @@ def make_reduction(
         horizon) or a different number of X windows depending on the forecasting horizon
         (False: Number of windows = total observations + 1 - window_length
         - forecasting horizon). See pictionary below for more information.
+
+    input_type : str, {"numpy", "pandas"}, default="numpy"
+        Input format passed to the estimator by the recursive tabular reducer with
+        local pooling. If "pandas", lagged features are passed as a DataFrame with
+        named columns; if "numpy", they are passed as a NumPy array. Global pooling
+        already uses a DataFrame. This parameter applies only to the recursive
+        tabular reducer.
 
     Returns
     -------
