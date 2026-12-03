@@ -346,3 +346,61 @@ def test_unchanged_global_pooling_feature_names():
         "c0_lag_2",
         "c0_lag_3",
     ]
+
+
+# =============================================================================
+# Section C: extra checks for common ways people use the forecaster.
+# =============================================================================
+
+
+def test_pandas_set_params_turns_on_pandas_mode():
+    """Turning on pandas mode with ``set_params`` works like passing it at init."""
+    y, _ = _data(with_X=False)
+    forecaster = RecursiveTabularRegressionForecaster(
+        LinearRegression(), window_length=WINDOW_LENGTH
+    )
+    forecaster.set_params(input_type="pandas")
+    forecaster.fit(y, fh=FH)
+    assert set(forecaster.estimator_.feature_names_in_) == _expected_names(y, None)
+
+
+def test_pandas_refit_updates_feature_names():
+    """Refitting with a different X column gives names for the new column."""
+    y, X = _data(with_X=True)
+    forecaster = _recursive()
+
+    forecaster.fit(y, X=X[["GNP"]], fh=FH)
+    assert set(forecaster.estimator_.feature_names_in_) == _expected_names(
+        y, X[["GNP"]]
+    )
+
+    forecaster.fit(y, X=X[["POP"]], fh=FH)
+    assert set(forecaster.estimator_.feature_names_in_) == _expected_names(
+        y, X[["POP"]]
+    )
+
+
+def test_pandas_update_then_predict_has_no_feature_name_warning():
+    """After ``update`` with new data, predict still passes named columns."""
+    y, _ = _data(with_X=False)
+    forecaster = _recursive().fit(y.iloc[:-10], fh=FH)
+    forecaster.update(y.iloc[-10:], update_params=False)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        forecaster.predict()
+    assert not [w for w in caught if "feature names" in str(w.message)]
+
+
+@pytest.mark.parametrize("window_length", [1, 5])
+def test_pandas_one_name_per_lag(window_length):
+    """The number of feature names follows ``window_length``."""
+    y, _ = _data(with_X=False)
+    forecaster = make_reduction(
+        LinearRegression(),
+        window_length=window_length,
+        strategy="recursive",
+        input_type="pandas",
+    ).fit(y, fh=FH)
+    names = forecaster.estimator_.feature_names_in_
+    assert set(names) == _expected_names(y, None, window_length=window_length)
