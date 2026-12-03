@@ -968,6 +968,18 @@ class _RecursiveReducer(_Reducer):
         else:
             yt = yt.ravel()
 
+        if self.pooling == "local" and getattr(self, "input_type", "numpy") == "pandas":
+            variables = [y.name if y.name is not None else "y"]
+            if X is not None:
+                variables.extend(X.columns)
+            # Flattening groups by variable, with each window oldest to newest.
+            self._feature_names = [
+                f"{variable}_lag_{lag}"
+                for variable in variables
+                for lag in range(self.window_length_, 0, -1)
+            ]
+            Xt = pd.DataFrame(Xt, columns=self._feature_names)
+
         self.estimator_ = clone(self.estimator)
         self.estimator_.fit(Xt, yt)
         return self
@@ -1075,6 +1087,9 @@ class _RecursiveReducer(_Reducer):
                 # Reshape data into tabular array.
                 if self._estimator_scitype == "tabular-regressor":
                     X_pred = X_pred.reshape(1, -1)
+
+                if getattr(self, "input_type", "numpy") == "pandas":
+                    X_pred = pd.DataFrame(X_pred, columns=self._feature_names)
 
                 # Generate predictions.
                 y_pred[i] = self.estimator_.predict(X_pred)[0]
@@ -1328,7 +1343,14 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         window_length=10,
         transformers=None,
         pooling="local",
+        input_type="numpy",
     ):
+        self.input_type = input_type
+        if input_type not in ("numpy", "pandas"):
+            raise ValueError(
+                f"input_type={input_type} not supported, must be one of "
+                "'numpy', 'pandas'."
+            )
         super(_RecursiveReducer, self).__init__(
             estimator=estimator, window_length=window_length, transformers=transformers
         )
@@ -1463,6 +1485,7 @@ def make_reduction(
     transformers=None,
     pooling="local",
     windows_identical=True,
+    input_type="numpy",
 ):
     r"""Make forecaster based on reduction to tabular or time-series regression.
 
@@ -1623,6 +1646,7 @@ def make_reduction(
         "transformers": transformers,
         "pooling": pooling,
         "windows_identical": windows_identical,
+        "input_type": input_type,
     }
 
     return construct_dispatch(Forecaster, dispatch_params)
