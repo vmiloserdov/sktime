@@ -231,6 +231,44 @@ def test_pandas_predict_uses_same_columns_and_no_sklearn_warning(with_X):
         assert list(X_pred.columns) == list(est.feature_names_in_)
 
 
+def test_pandas_predict_feature_values_for_sparse_horizon():
+    """Named lags advance through every recursive step of a sparse horizon."""
+
+    class _FixedPredictionRegressor(_SpyRegressor):
+        def predict(self, X):
+            self.predict_Xs_.append(X.copy())
+            return np.full(len(X), 100 + len(self.predict_Xs_))
+
+    y = pd.Series(range(10, 17), name="target")
+    X = pd.DataFrame({"a": range(20, 30), "b": range(30, 40)})
+    fh = [1, 3]
+    forecaster = _recursive(estimator=_FixedPredictionRegressor()).fit(
+        y, X=X.iloc[: len(y)], fh=fh
+    )
+    predictions = forecaster.predict(X=X.iloc[len(y) :])
+
+    recorded = forecaster.estimator_.predict_Xs_
+    assert len(recorded) == 3
+    actual = pd.concat(recorded, ignore_index=True)
+    expected = pd.DataFrame(
+        {
+            "target_lag_1": [16, 101, 102],
+            "target_lag_2": [15, 16, 101],
+            "target_lag_3": [14, 15, 16],
+            "a_lag_1": [26, 27, 28],
+            "a_lag_2": [25, 26, 27],
+            "a_lag_3": [24, 25, 26],
+            "b_lag_1": [36, 37, 38],
+            "b_lag_2": [35, 36, 37],
+            "b_lag_3": [34, 35, 36],
+        }
+    )
+    pd.testing.assert_frame_equal(actual, expected, check_like=True, check_dtype=False)
+    pd.testing.assert_series_equal(
+        predictions, pd.Series([101.0, 103.0], index=[7, 9], name=y.name)
+    )
+
+
 @pytest.mark.parametrize("with_X", [False, True])
 def test_pandas_predictions_identical_to_numpy_mode(with_X):
     """Switching ``input_type`` changes only the container, not the numbers."""
