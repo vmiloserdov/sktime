@@ -346,6 +346,11 @@ class _Reducer(_BaseWindowForecaster):
 
         params = [{"estimator": est, "window_length": 3}]
 
+        if cls.__name__ == "RecursiveTabularRegressionForecaster":
+            params.append(
+                {"estimator": est, "window_length": 3, "input_type": "pandas"}
+            )
+
         PROBA_IMPLEMENTED = ["DirectTabularRegressionForecaster"]
         self_supports_proba = cls.__name__ in PROBA_IMPLEMENTED
 
@@ -968,6 +973,18 @@ class _RecursiveReducer(_Reducer):
         else:
             yt = yt.ravel()
 
+        if self.pooling == "local" and getattr(self, "input_type", "numpy") == "pandas":
+            variables = [y.name if y.name is not None else "y"]
+            if X is not None:
+                variables.extend(X.columns)
+            # Flattening groups by variable, with each window oldest to newest.
+            self._feature_names = [
+                f"{variable}_lag_{lag}"
+                for variable in variables
+                for lag in range(self.window_length_, 0, -1)
+            ]
+            Xt = pd.DataFrame(Xt, columns=self._feature_names)
+
         self.estimator_ = clone(self.estimator)
         self.estimator_.fit(Xt, yt)
         return self
@@ -1075,6 +1092,9 @@ class _RecursiveReducer(_Reducer):
                 # Reshape data into tabular array.
                 if self._estimator_scitype == "tabular-regressor":
                     X_pred = X_pred.reshape(1, -1)
+
+                if getattr(self, "input_type", "numpy") == "pandas":
+                    X_pred = pd.DataFrame(X_pred, columns=self._feature_names)
 
                 # Generate predictions.
                 y_pred[i] = self.estimator_.predict(X_pred)[0]
@@ -1316,6 +1336,10 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
     pooling: str {"local", "global"}, optional
         Specifies whether separate models will be fit at the level of each instance
         (local) of if you wish to fit a single model to all instances ("global").
+    input_type : str, {"numpy", "pandas"}, default="numpy"
+        Input format passed to the estimator for local pooling. If "pandas", lagged
+        features are passed as a DataFrame with named columns; if "numpy", they are
+        passed as a NumPy array. Global pooling already uses a DataFrame.
     """
 
     _tags = {
@@ -1328,7 +1352,14 @@ class RecursiveTabularRegressionForecaster(_RecursiveReducer):
         window_length=10,
         transformers=None,
         pooling="local",
+        input_type="numpy",
     ):
+        self.input_type = input_type
+        if input_type not in ("numpy", "pandas"):
+            raise ValueError(
+                f"input_type={input_type} not supported, must be one of "
+                "'numpy', 'pandas'."
+            )
         super(_RecursiveReducer, self).__init__(
             estimator=estimator, window_length=window_length, transformers=transformers
         )
@@ -1463,6 +1494,7 @@ def make_reduction(
     transformers=None,
     pooling="local",
     windows_identical=True,
+    input_type="numpy",
 ):
     r"""Make forecaster based on reduction to tabular or time-series regression.
 
@@ -1585,6 +1617,13 @@ def make_reduction(
         (False: Number of windows = total observations + 1 - window_length
         - forecasting horizon). See pictionary below for more information.
 
+    input_type : str, {"numpy", "pandas"}, default="numpy"
+        Input format passed to the estimator by the recursive tabular reducer with
+        local pooling. If "pandas", lagged features are passed as a DataFrame with
+        named columns; if "numpy", they are passed as a NumPy array. Global pooling
+        already uses a DataFrame. This parameter applies only to the recursive
+        tabular reducer.
+
     Returns
     -------
     forecaster : an sktime forecaster object
@@ -1623,6 +1662,7 @@ def make_reduction(
         "transformers": transformers,
         "pooling": pooling,
         "windows_identical": windows_identical,
+        "input_type": input_type,
     }
 
     return construct_dispatch(Forecaster, dispatch_params)
